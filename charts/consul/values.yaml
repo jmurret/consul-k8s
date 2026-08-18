@@ -3815,7 +3815,3 @@ telemetryCollector:
   # it could be used to configure custom consul parameters.
   # @type: map
   extraEnvironmentVars: {}
-
-# server.clusterOperator configures the ConsulCluster operator deployment,
-# which provisions Consul server clusters from ConsulCluster custom resources.
-# These settings are used when server.enabled is true.
