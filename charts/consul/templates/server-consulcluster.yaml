@@ -1,0 +1,204 @@
+{{- $serverEnabled := (or (and (ne (.Values.server.enabled | toString) "-") .Values.server.enabled) (and (eq (.Values.server.enabled | toString) "-") .Values.global.enabled)) -}}
+{{- if $serverEnabled }}
+apiVersion: consul.hashicorp.com/v1alpha1
+kind: ConsulCluster
+metadata:
+  name: {{ template "consul.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ template "consul.name" . }}
+    chart: {{ template "consul.chart" . }}
+    heritage: {{ .Release.Service }}
+    release: {{ .Release.Name }}
+spec:
+  size: {{ .Values.server.replicas }}
+  version: {{ .Values.global.image | default "hashicorp/consul:1.18.0" | splitList ":" | last }}
+  image: {{ .Values.server.image | default .Values.global.image | quote }}
+  {{- if .Values.server.bootstrapExpect }}
+  bootstrapExpect: {{ .Values.server.bootstrapExpect }}
+  {{- end }}
+  {{- if .Values.global.datacenter }}
+  datacenterName: {{ .Values.global.datacenter | quote }}
+  {{- end }}
+  {{- if .Values.global.domain }}
+  domain: {{ .Values.global.domain | quote }}
+  {{- end }}
+  {{- if .Values.global.recursors }}
+  recursors:
+    {{- toYaml .Values.global.recursors | nindent 4 }}
+  {{- end }}
+  {{- if .Values.server.logLevel }}
+  logLevel: {{ .Values.server.logLevel | quote }}
+  {{- end }}
+  {{- if .Values.server.connect }}
+  connect: {{ .Values.server.connect }}
+  {{- end }}
+  {{- if .Values.server.enableAgentDebug }}
+  enableAgentDebug: {{ .Values.server.enableAgentDebug }}
+  {{- end }}
+  {{- $extraConfig := .Values.server.extraConfig | trim | trimAll "\"" | replace "\\\"" "\"" }}
+  {{- if (and $extraConfig (ne $extraConfig "{}")) }}
+  extraConfig: |-
+    {{ $extraConfig }}
+  {{- end }}
+  {{- if .Values.server.priorityClassName }}
+  priorityClassName: {{ .Values.server.priorityClassName | quote }}
+  {{- end }}
+  {{- if .Values.server.exposeGossipAndRPCPorts }}
+  exposeGossipAndRPCPorts: {{ .Values.server.exposeGossipAndRPCPorts }}
+  {{- end }}
+  {{- if .Values.server.storage }}
+  storage: {{ .Values.server.storage | quote }}
+  {{- end }}
+  {{- if .Values.server.storageClass }}
+  storageClassName: {{ .Values.server.storageClass | quote }}
+  {{- end }}
+  {{- if .Values.server.persistentVolumeClaimRetentionPolicy }}
+  persistentVolumeClaimRetentionPolicy:
+    whenScaled: {{ .Values.server.persistentVolumeClaimRetentionPolicy.whenScaled | default "Delete" | quote }}
+    whenDeleted: {{ .Values.server.persistentVolumeClaimRetentionPolicy.whenDeleted | default "Delete" | quote }}
+  {{- end }}
+  {{- if (and .Values.global.gossipEncryption.secretName .Values.global.gossipEncryption.secretKey) }}
+  gossipEncryption:
+    secretName: {{ .Values.global.gossipEncryption.secretName | quote }}
+    secretKey: {{ .Values.global.gossipEncryption.secretKey | quote }}
+  {{- end }}
+  {{- if .Values.global.acls.manageSystemACLs }}
+  acls:
+    enabled: true
+    {{- /* The operator reads the raft configuration and autopilot health to gate
+           rolling updates, so it needs a token once the default policy is deny. */}}
+    {{- if (and .Values.global.acls.bootstrapToken.secretName .Values.global.acls.bootstrapToken.secretKey) }}
+    token:
+      secretName: {{ .Values.global.acls.bootstrapToken.secretName | quote }}
+      secretKey: {{ .Values.global.acls.bootstrapToken.secretKey | quote }}
+    {{- end }}
+  {{- end }}
+  {{- if .Values.global.tls.enabled }}
+  tls:
+    enabled: true
+    {{- /* Default path: the chart's own tls-init job (tls-init-job.yaml) writes
+           <fullname>-ca-cert / <fullname>-server-cert under the standard
+           "tls.crt"/"tls.key" keys whenever the user hasn't brought their own
+           secretName. Without these defaults the operator builds a Secret
+           volume with an empty secretName and the pod never mounts TLS
+           material. */}}
+    caSecretName: {{ .Values.global.tls.caCert.secretName | default (printf "%s-ca-cert" (include "consul.fullname" .)) | quote }}
+    {{- if .Values.global.tls.caCert.secretKey }}
+    caSecretKey: {{ .Values.global.tls.caCert.secretKey | quote }}
+    {{- end }}
+    serverCertSecretName: {{ .Values.server.serverCert.secretName | default (printf "%s-server-cert" (include "consul.fullname" .)) | quote }}
+    {{- if .Values.global.tls.httpsOnly }}
+    httpsOnly: {{ .Values.global.tls.httpsOnly }}
+    {{- end }}
+  {{- end }}
+  {{- if (or .Values.server.service.annotations .Values.server.serviceAccount.annotations) }}
+  {{- if .Values.server.service.annotations }}
+  serviceAnnotations:
+    {{- toYaml .Values.server.service.annotations | nindent 4 }}
+  {{- end }}
+  {{- if .Values.server.serviceAccount.annotations }}
+  serviceAccountAnnotations:
+    {{- toYaml .Values.server.serviceAccount.annotations | nindent 4 }}
+  {{- end }}
+  {{- end }}
+  podDisruptionBudget:
+    enabled: {{ .Values.server.disruptionBudget.enabled }}
+    {{- /* Left unset for a single-server cluster on purpose: the operator
+           computes maxUnavailable: 0 there, so a drain blocks rather than
+           taking the only server down. */}}
+    {{- if (and .Values.server.disruptionBudget.maxUnavailable (gt (int .Values.server.replicas) 1)) }}
+    maxUnavailable: {{ .Values.server.disruptionBudget.maxUnavailable }}
+    {{- end }}
+  {{- /* The expose Service (expose-servers-service.yaml) and the UI Service
+         (ui-service.yaml) stay Helm-owned — Helm remains the delivery
+         mechanism for cross-cutting objects, so the CR does not carry
+         config for them. */}}
+  {{- if (and .Values.global.metrics.enabled .Values.global.metrics.enableAgentMetrics) }}
+  metrics:
+    enabled: true
+    {{- if .Values.global.metrics.agentMetricsRetentionTime }}
+    retentionTime: {{ .Values.global.metrics.agentMetricsRetentionTime | quote }}
+    {{- end }}
+  {{- end }}
+  {{- if or (ne .Values.server.limits.requestLimits.mode "disabled") (gt (.Values.server.limits.requestLimits.readRate | float64) 0.0) (gt (.Values.server.limits.requestLimits.writeRate | float64) 0.0) }}
+  limits:
+    requestLimits:
+      mode: {{ .Values.server.limits.requestLimits.mode | quote }}
+      readRate: {{ .Values.server.limits.requestLimits.readRate | float64 }}
+      writeRate: {{ .Values.server.limits.requestLimits.writeRate | float64 }}
+  {{- end }}
+  pod:
+    {{- if .Values.server.annotations }}
+    annotations:
+      {{- toYaml .Values.server.annotations | nindent 6 }}
+    {{- end }}
+    {{- if .Values.server.extraLabels }}
+    labels:
+      {{- toYaml .Values.server.extraLabels | nindent 6 }}
+    {{- end }}
+    {{- if .Values.server.nodeSelector }}
+    nodeSelector:
+      {{- toYaml .Values.server.nodeSelector | nindent 6 }}
+    {{- end }}
+    {{- if .Values.server.affinity }}
+    affinity:
+      {{- tpl .Values.server.affinity . | nindent 6 }}
+    {{- end }}
+    {{- if .Values.server.tolerations }}
+    tolerations:
+      {{- toYaml .Values.server.tolerations | nindent 6 }}
+    {{- end }}
+    {{- if .Values.server.topologySpreadConstraints }}
+    topologySpreadConstraints:
+      {{- toYaml .Values.server.topologySpreadConstraints | nindent 6 }}
+    {{- end }}
+    {{- if .Values.server.resources }}
+    resources:
+      {{- toYaml .Values.server.resources | nindent 6 }}
+    {{- end }}
+    {{- if .Values.server.securityContext }}
+    securityContext:
+      {{- toYaml .Values.server.securityContext | nindent 6 }}
+    {{- end }}
+    {{- if .Values.server.containerSecurityContext.server }}
+    containerSecurityContext:
+      {{- toYaml .Values.server.containerSecurityContext.server | nindent 6 }}
+    {{- end }}
+    {{- if .Values.server.extraEnvironmentVars }}
+    extraEnvVars:
+      {{- range $key, $value := .Values.server.extraEnvironmentVars }}
+      - name: {{ $key }}
+        value: {{ $value | quote }}
+      {{- end }}
+    {{- end }}
+    {{- if .Values.server.extraVolumes }}
+    extraVolumes:
+      {{- range .Values.server.extraVolumes }}
+      - name: userconfig-{{ .name }}
+        {{- if (eq .type "configMap") }}
+        configMap:
+          name: {{ .name }}
+        {{- else if (eq .type "secret") }}
+        secret:
+          secretName: {{ .name }}
+        {{- end }}
+      {{- end }}
+    extraVolumeMounts:
+      {{- range .Values.server.extraVolumes }}
+      - name: userconfig-{{ .name }}
+        mountPath: /consul/userconfig/{{ .name }}
+        readOnly: true
+      {{- end }}
+    {{- end }}
+    {{- if .Values.server.extraContainers }}
+    extraContainers:
+      {{- toYaml .Values.server.extraContainers | nindent 6 }}
+    {{- end }}
+    {{- if .Values.global.imagePullSecrets }}
+    imagePullSecrets:
+      {{- range .Values.global.imagePullSecrets }}
+      - name: {{ .name }}
+      {{- end }}
+    {{- end }}
+{{- end }}
