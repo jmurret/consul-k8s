@@ -29,9 +29,11 @@ const (
 	labelComponent = "component"
 	labelCluster   = "consul.hashicorp.com/cluster"
 	labelVersion   = "consul.hashicorp.com/version"
+	labelHasDNS    = "hasDNS"
 
 	labelAppValue       = "consul"
 	labelComponentValue = "server"
+	labelHasDNSValue    = "true"
 
 	requeueAfterSafetyNet = 30 * time.Second
 
@@ -242,11 +244,15 @@ func pvcRetentionPolicy(cluster *v1alpha1.ConsulCluster) v1alpha1.ConsulClusterP
 	}
 }
 
+// serverPodLabels returns the labels every server pod carries, including
+// hasDNS: "true", which dns-service.yaml and client-daemonset.yaml select on
+// to find the consul-dns Service's endpoints.
 func serverPodLabels(cluster *v1alpha1.ConsulCluster) map[string]string {
 	labels := map[string]string{
 		labelApp:       appLabelValue(cluster),
 		labelComponent: labelComponentValue,
 		labelCluster:   cluster.Name,
+		labelHasDNS:    labelHasDNSValue,
 	}
 	for k, v := range cluster.Labels {
 		if _, exists := labels[k]; !exists {

@@ -163,6 +163,16 @@ func TestServerPodLabels_AppDefaultsWhenCRHasNoLabel(t *testing.T) {
 	assert.Equal(t, "consul", serverPodLabels(cluster)[labelApp])
 }
 
+func TestServerPodLabels_HasDNS(t *testing.T) {
+	t.Parallel()
+
+	// dns-service.yaml and client-daemonset.yaml select on hasDNS: "true" to
+	// find the consul-dns Service's endpoints. Without this label the
+	// consul-dns Service has zero endpoints.
+	cluster := minimalCluster("consul", "default", 1)
+	assert.Equal(t, "true", serverPodLabels(cluster)[labelHasDNS])
+}
+
 func TestReconcile_CreatesConfigMap(t *testing.T) {
 	t.Parallel()
 
@@ -255,6 +265,7 @@ func TestReconcile_HandlesDeletion(t *testing.T) {
 				labelApp:       labelAppValue,
 				labelComponent: labelComponentValue,
 				labelCluster:   "consul",
+				labelHasDNS:    labelHasDNSValue,
 			},
 		},
 	}
