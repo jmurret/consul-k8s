@@ -244,7 +244,7 @@ func pvcRetentionPolicy(cluster *v1alpha1.ConsulCluster) v1alpha1.ConsulClusterP
 
 func serverPodLabels(cluster *v1alpha1.ConsulCluster) map[string]string {
 	labels := map[string]string{
-		labelApp:       labelAppValue,
+		labelApp:       appLabelValue(cluster),
 		labelComponent: labelComponentValue,
 		labelCluster:   cluster.Name,
 	}
@@ -254,6 +254,18 @@ func serverPodLabels(cluster *v1alpha1.ConsulCluster) map[string]string {
 		}
 	}
 	return labels
+}
+
+// appLabelValue returns the "app" label the chart's Helm-owned Services
+// (ui-service.yaml, expose-servers-service.yaml) select on. The chart derives it
+// from `consul.name`, which tracks `nameOverride`/`fullnameOverride` and is not
+// always "consul" — so it must come from the CR's own label, which
+// server-consulcluster.yaml always sets, not from a hardcoded default.
+func appLabelValue(cluster *v1alpha1.ConsulCluster) string {
+	if v, ok := cluster.Labels[labelApp]; ok && v != "" {
+		return v
+	}
+	return labelAppValue
 }
 
 func isPodReady(pod *corev1.Pod) bool {

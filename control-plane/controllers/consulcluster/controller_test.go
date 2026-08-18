@@ -132,6 +132,37 @@ func TestReconcile_DoesNotCreateClientOrExposeService(t *testing.T) {
 	assert.True(t, k8serrors.IsNotFound(err), "operator must not create an expose service")
 }
 
+func TestServerPodLabels_AppFollowsNameOverride(t *testing.T) {
+	t.Parallel()
+
+	// server-consulcluster.yaml sets the CR's own "app" label from
+	// `consul.name`, which tracks nameOverride/fullnameOverride and is not
+	// always "consul". ui-service.yaml and expose-servers-service.yaml select
+	// on that same templated value, so the pods must carry it too — a
+	// hardcoded "app: consul" default would leave those Services with zero
+	// endpoints under a non-default nameOverride.
+	cluster := minimalCluster("consul", "default", 1)
+	cluster.Labels = map[string]string{
+		"app":     "myconsul",
+		"chart":   "consul-helm",
+		"release": "release-name",
+	}
+
+	labels := serverPodLabels(cluster)
+	assert.Equal(t, "myconsul", labels[labelApp])
+	assert.Equal(t, "server", labels[labelComponent])
+	assert.Equal(t, "release-name", labels["release"])
+
+	assert.Equal(t, "myconsul", serviceLabels(cluster)[labelApp])
+}
+
+func TestServerPodLabels_AppDefaultsWhenCRHasNoLabel(t *testing.T) {
+	t.Parallel()
+
+	cluster := minimalCluster("consul", "default", 1)
+	assert.Equal(t, "consul", serverPodLabels(cluster)[labelApp])
+}
+
 func TestReconcile_CreatesConfigMap(t *testing.T) {
 	t.Parallel()
 

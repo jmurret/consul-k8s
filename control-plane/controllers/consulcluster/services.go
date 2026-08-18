@@ -92,7 +92,7 @@ func buildHeadlessService(cluster *v1alpha1.ConsulCluster) *corev1.Service {
 
 func serviceLabels(cluster *v1alpha1.ConsulCluster) map[string]string {
 	return map[string]string{
-		labelApp:       labelAppValue,
+		labelApp:       appLabelValue(cluster),
 		labelComponent: labelComponentValue,
 		labelCluster:   cluster.Name,
 	}

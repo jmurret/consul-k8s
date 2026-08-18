@@ -52,7 +52,7 @@ comm -23 "$D/then.txt" "$D/now.txt"
 
 | ID | Gap | Evidence |
 | --- | --- | --- |
-| ~~G-01~~ | ~~`consul-ui` Service has two owners.~~ **Resolved.** Decision D1 (below): Helm remains the delivery mechanism for cross-cutting objects. Deleted `buildClientService`/`ensureClientService`/`clientServiceName` from the operator; `ui-service.yaml` stays the sole owner of `<fullname>-ui`. Verified the chart's selector (`app`/`release`/`component`) still matches operator-created pods, since `serverPodLabels()` merges the CR's own `release` label down onto the pods. | `ui-service.yaml:5` |
+| ~~G-01~~ | ~~`consul-ui` Service has two owners.~~ **Resolved.** Decision D1 (below): Helm remains the delivery mechanism for cross-cutting objects. Deleted `buildClientService`/`ensureClientService`/`clientServiceName` from the operator; `ui-service.yaml` stays the sole owner of `<fullname>-ui`. The first pass claimed the chart's `app`/`release`/`component` selector matched operator-created pods because `serverPodLabels()` merges the CR's own labels — true for `release`, but `app` was hardcoded ahead of the merge, so it silently ignored the CR's `app` label. Under a non-default `nameOverride`/`fullnameOverride` the chart's `app` value diverges from the operator's hardcoded `"consul"`, and `ui-service.yaml` (and `expose-servers-service.yaml`, G-03) would select zero pods. Fixed with `appLabelValue()`, which reads `cluster.Labels["app"]` first. | `controller.go`, `ui-service.yaml:5` |
 | G-02 | **Consul DNS is dead.** `dns-service.yaml` selects `hasDNS: "true"`. `serverPodLabels()` never sets that label, so the `consul-dns` Service has no endpoints. `client-daemonset.yaml` selects on it too. | `dns-service.yaml:38` |
 | ~~G-03~~ | ~~Two expose services.~~ **Resolved.** Same D1 answer: deleted `buildExposeService`/`ensureExposeService`/`exposeServiceName` and the `spec.exposeService` CRD field entirely; `expose-servers-service.yaml` (already wired to `global.adminPartitions`) stays the sole owner. | `expose-servers-service.yaml:10` |
 | G-04 | **ACL bootstrap is not wired.** `server-acl-init-job.yaml` still runs and writes a bootstrap token Secret, but nothing puts `acl.tokens.initial_management` on the servers. `global.acls.bootstrapToken` reaches the CR only as the operator's *client* credential, never as agent config. `global.acls.replicationToken` is dropped entirely. | `configmap.go`, values diff |
@@ -103,7 +103,7 @@ Ordered so that each phase leaves the branch installable and testable.
 
 ### Phase 1 — Make a default install correct (P0)
 
-- [x] **G-01** ~~Decide ownership of `<fullname>-ui`.~~ Resolved via D1: deleted the operator's client Service. `ui-service.yaml` owns `<fullname>-ui`.
+- [x] **G-01** ~~Decide ownership of `<fullname>-ui`.~~ Resolved via D1: deleted the operator's client Service. `ui-service.yaml` owns `<fullname>-ui`. Follow-up bug found and fixed: `serverPodLabels()`/`serviceLabels()` hardcoded `app: consul` ahead of the CR-label merge, so the chart's selector (which tracks `nameOverride`) would silently stop matching under a non-default name. See `appLabelValue()`.
 - [ ] **G-02** Add `hasDNS: "true"` to `serverPodLabels()`, or repoint `dns-service.yaml` and `client-daemonset.yaml` at the operator's label set. Prefer adding the label — it is load-bearing for two other templates and is cheaper than changing their selectors.
 - [x] **G-03** ~~Delete the operator's expose service~~ Resolved via D1: deleted the operator's expose Service and the `spec.exposeService` CRD field. `expose-servers-service.yaml` owns `<fullname>-expose-servers`.
 - [ ] **G-04** Add `spec.acls.replicationToken` and `spec.acls.initialManagementToken` to the CRD; emit `acl.tokens.*` into `server.json` from Secret refs, mirroring `main`'s `-hcl` flags. Verify `server-acl-init-job` completes end to end.
@@ -175,10 +175,15 @@ resolution below.
 
 **Applied:** G-01 and G-03 resolved — deleted `buildClientService`, `ensureClientService`,
 `clientServiceName`, `buildExposeService`, `ensureExposeService`, `exposeServiceName`, and
-the `spec.exposeService` CRD field. Verified `ui-service.yaml`'s and
-`expose-servers-service.yaml`'s selectors (`app`/`release`/`component`) still match
-operator-created pods, since `serverPodLabels()` merges the `ConsulCluster` object's own
-`release` label onto the pods it creates.
+the `spec.exposeService` CRD field. `ui-service.yaml`'s and `expose-servers-service.yaml`'s
+selectors (`app`/`release`/`component`) now match operator-created pods for real:
+`serverPodLabels()`/`serviceLabels()` originally hardcoded `app: consul` ahead of the
+CR-label merge, which only happened to match because the chart's own `consul.name` output
+defaults to `"consul"` too. Under `nameOverride`/`fullnameOverride` the two would diverge
+and both Services would go to zero endpoints. Fixed by reading `cluster.Labels["app"]`
+first (`appLabelValue()`), falling back to `"consul"` only when the CR carries no such
+label. `component` and `cluster` stay hardcoded on purpose — those aren't chart-templated,
+so letting arbitrary CR labels override them would be the wrong direction.
 
 **Resolved for Vault (2026-08-18):** the CR takes Vault-sourced values the same way it
 already takes ACL and gossip-encryption Secret refs (`SecretName`/`SecretKey` pointing at
