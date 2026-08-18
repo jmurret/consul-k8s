@@ -294,6 +294,9 @@ spec:
                   caSecretName:
                     description: Name of a Kubernetes Secret containing the CA certificate under key "tls.crt".
                     type: string
+                  caSecretKey:
+                    description: Key within caSecretName that holds the CA certificate. Defaults to "tls.crt".
+                    type: string
                   enabled:
                     description: Enables TLS for the server cluster.
                     type: boolean

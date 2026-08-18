@@ -61,15 +61,19 @@ and expensive later.
 
 Every item here reproduces with `helm template consul . --set global.tls.enabled=true`.
 
-- [ ] **1.1 Wire default TLS secret names.** `charts/consul/templates/server-consulcluster.yaml:63-70`
-  only emits `caSecretName`/`serverCertSecretName` when the user supplies them,
-  but the default path is the chart's own `tls-init` job creating
-  `<fullname>-ca-cert` / `<fullname>-server-cert`. The operator then builds
-  Secret volumes with an empty `secretName` (`pod.go:262-282`).
-  *Fix:* default to the chart-generated names; also honour
-  `global.tls.caCert.secretKey` (currently the operator hardcodes `tls.crt`).
-  *Accept:* `helm template --set global.tls.enabled=true` yields both secret
-  names; a TLS install reaches Ready.
+- [x] **1.1 Wire default TLS secret names.** Fixed. `server-consulcluster.yaml`
+  now defaults `caSecretName`/`serverCertSecretName` to
+  `<fullname>-ca-cert`/`<fullname>-server-cert` (the chart's `tls-init` job
+  output) via Helm `default`, matching `main`'s deleted `server-statefulset.yaml`
+  behaviour, instead of omitting the field and leaving the operator's Secret
+  volume with an empty `secretName`. Added `caSecretKey` to `ConsulTLSSpec`
+  (`consulcluster_types.go`, CRD schema), wired from `global.tls.caCert.secretKey`;
+  `pod.go`'s `tls-ca` volume now remaps that key to path `tls.crt` via `Items`
+  (mirroring `main`), and `consul.go`'s own API-client CA read
+  (previously hardcoded `"tls.crt"`) uses the same resolved key via the new
+  `caSecretKey()` helper. Verified with `helm template --set global.tls.enabled=true`
+  (default and custom-secret cases) plus new Go unit tests
+  (`TestBuildServerPodTemplate_TLSCASecretVolume`).
 
 - [ ] **1.2 Remove `-config-dir=/consul/tls-config`.** `pod.go:165` points at a
   directory that is never mounted; `consul agent` exits on a missing config dir.

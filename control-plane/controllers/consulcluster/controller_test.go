@@ -716,6 +716,61 @@ func TestBuildServerPodTemplate_AdvertiseAddressFollowsExposedPorts(t *testing.T
 	assert.Equal(t, "status.hostIP", advertiseField(buildServerPodTemplate(cluster, "abc")))
 }
 
+func TestBuildServerPodTemplate_TLSCASecretVolume(t *testing.T) {
+	t.Parallel()
+
+	findVolume := func(template corev1.PodTemplateSpec, name string) *corev1.Volume {
+		for i := range template.Spec.Volumes {
+			if template.Spec.Volumes[i].Name == name {
+				return &template.Spec.Volumes[i]
+			}
+		}
+		return nil
+	}
+
+	t.Run("defaults to tls.crt when no secretKey is set", func(t *testing.T) {
+		t.Parallel()
+
+		cluster := minimalCluster("consul", "default", 3)
+		cluster.Spec.TLS = &v1alpha1.ConsulTLSSpec{
+			Enabled:              true,
+			CASecretName:         "consul-ca-cert",
+			ServerCertSecretName: "consul-server-cert",
+		}
+
+		v := findVolume(buildServerPodTemplate(cluster, "abc"), "tls-ca")
+		require.NotNil(t, v)
+		require.NotNil(t, v.Secret)
+		assert.Equal(t, "consul-ca-cert", v.Secret.SecretName)
+		require.Len(t, v.Secret.Items, 1)
+		assert.Equal(t, "tls.crt", v.Secret.Items[0].Key)
+		assert.Equal(t, "tls.crt", v.Secret.Items[0].Path)
+	})
+
+	t.Run("honours a custom CASecretKey, remapped to tls.crt", func(t *testing.T) {
+		t.Parallel()
+
+		// A bring-your-own CA secret (e.g. from cert-manager) may not use the
+		// "tls.crt" key the chart's tls-init job writes. The mount path must
+		// stay "tls.crt" regardless, since configmap.go's ca_file and the
+		// CONSUL_CACERT env var both hardcode it.
+		cluster := minimalCluster("consul", "default", 3)
+		cluster.Spec.TLS = &v1alpha1.ConsulTLSSpec{
+			Enabled:              true,
+			CASecretName:         "my-ca",
+			CASecretKey:          "ca.crt",
+			ServerCertSecretName: "consul-server-cert",
+		}
+
+		v := findVolume(buildServerPodTemplate(cluster, "abc"), "tls-ca")
+		require.NotNil(t, v)
+		require.NotNil(t, v.Secret)
+		require.Len(t, v.Secret.Items, 1)
+		assert.Equal(t, "ca.crt", v.Secret.Items[0].Key)
+		assert.Equal(t, "tls.crt", v.Secret.Items[0].Path)
+	})
+}
+
 func TestBuildReadinessProbe_RequiresALeader(t *testing.T) {
 	t.Parallel()
 

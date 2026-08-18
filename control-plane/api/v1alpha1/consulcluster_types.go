@@ -49,6 +49,10 @@ type ConsulTLSSpec struct {
 	// under the key "tls.crt".
 	CASecretName string `json:"caSecretName,omitempty"`
 
+	// CASecretKey is the key within CASecretName that holds the CA certificate.
+	// Defaults to "tls.crt", which is what the chart's tls-init job writes.
+	CASecretKey string `json:"caSecretKey,omitempty"`
+
 	// ServerCertSecretName is the name of a Kubernetes Secret containing the server
 	// TLS certificate and key under keys "tls.crt" and "tls.key".
 	ServerCertSecretName string `json:"serverCertSecretName,omitempty"`

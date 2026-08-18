@@ -105,6 +105,12 @@ func buildServerPodTemplate(cluster *v1alpha1.ConsulCluster, configChecksum stri
 				VolumeSource: corev1.VolumeSource{
 					Secret: &corev1.SecretVolumeSource{
 						SecretName: cluster.Spec.TLS.CASecretName,
+						// Remap to "tls.crt" regardless of the source key so the
+						// mount path below stays fixed even for a bring-your-own
+						// CA secret keyed differently.
+						Items: []corev1.KeyToPath{
+							{Key: caSecretKey(cluster), Path: corev1.TLSCertKey},
+						},
 					},
 				},
 			},
@@ -380,6 +386,16 @@ func dataVolumeName(cluster *v1alpha1.ConsulCluster) string {
 
 func tlsEnabled(cluster *v1alpha1.ConsulCluster) bool {
 	return cluster.Spec.TLS != nil && cluster.Spec.TLS.Enabled
+}
+
+// caSecretKey is the key within the CA Secret that holds the certificate. It
+// defaults to "tls.crt" — what the chart's tls-init job writes — so a
+// bring-your-own CA secret under a different key still works.
+func caSecretKey(cluster *v1alpha1.ConsulCluster) string {
+	if cluster.Spec.TLS != nil && cluster.Spec.TLS.CASecretKey != "" {
+		return cluster.Spec.TLS.CASecretKey
+	}
+	return corev1.TLSCertKey
 }
 
 func int64Ptr(i int64) *int64 { return &i }

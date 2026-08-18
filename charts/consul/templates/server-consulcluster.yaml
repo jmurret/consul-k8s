@@ -77,12 +77,17 @@ spec:
   {{- if .Values.global.tls.enabled }}
   tls:
     enabled: true
-    {{- if .Values.global.tls.caCert.secretName }}
-    caSecretName: {{ .Values.global.tls.caCert.secretName | quote }}
+    {{- /* Default path: the chart's own tls-init job (tls-init-job.yaml) writes
+           <fullname>-ca-cert / <fullname>-server-cert under the standard
+           "tls.crt"/"tls.key" keys whenever the user hasn't brought their own
+           secretName. Without these defaults the operator builds a Secret
+           volume with an empty secretName and the pod never mounts TLS
+           material. */}}
+    caSecretName: {{ .Values.global.tls.caCert.secretName | default (printf "%s-ca-cert" (include "consul.fullname" .)) | quote }}
+    {{- if .Values.global.tls.caCert.secretKey }}
+    caSecretKey: {{ .Values.global.tls.caCert.secretKey | quote }}
     {{- end }}
-    {{- if .Values.server.serverCert.secretName }}
-    serverCertSecretName: {{ .Values.server.serverCert.secretName | quote }}
-    {{- end }}
+    serverCertSecretName: {{ .Values.server.serverCert.secretName | default (printf "%s-server-cert" (include "consul.fullname" .)) | quote }}
     {{- if .Values.global.tls.httpsOnly }}
     httpsOnly: {{ .Values.global.tls.httpsOnly }}
     {{- end }}

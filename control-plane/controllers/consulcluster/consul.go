@@ -50,7 +50,7 @@ func (r *ConsulClusterReconciler) consulClientForPod(ctx context.Context, cluste
 		cfg.Scheme = "https"
 		cfg.Address = net.JoinHostPort(pod.Status.PodIP, fmt.Sprintf("%d", consulHTTPSPort))
 
-		caPEM, err := r.readSecretKey(ctx, cluster.Namespace, cluster.Spec.TLS.CASecretName, "tls.crt")
+		caPEM, err := r.readSecretKey(ctx, cluster.Namespace, cluster.Spec.TLS.CASecretName, caSecretKey(cluster))
 		if err != nil {
 			return nil, fmt.Errorf("reading CA certificate for consul client: %w", err)
 		}
